@@ -189,11 +189,12 @@ class TestDiskStressBSOD():
                 raise RuntimeError('VM did not reboot and come back up')
         # Bugcheck event check after reboot.
         lastCheck = None
-        for _ in range(6):
+        for attempt in range(6):
             lastCheck = ws.winVM.HadBugcheck(bootTimeBeforeStressReboot)
             if lastCheck is True:
                 break
-            time.sleep(10)
+            if attempt < 5:
+                time.sleep(10)
 
         if lastCheck is True:
             assert False, 'Guest recorded a bugcheck (BSOD) during disk stress'
