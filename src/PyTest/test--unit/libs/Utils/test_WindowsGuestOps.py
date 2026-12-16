@@ -988,6 +988,46 @@ def test_GetBootTime_ReturnsNoneOnUnexpectedException(
     assert (guestOps.guestOps.GetBootTime() is None)
 
 
+def test_HadBugcheck_ReturnsTrueWhenBugcheckEventFound(
+    guestOps: GuestOpsContext,
+) -> None:
+    guestOps.vm.ssh.RunPowerShell.return_value = CmdRes('True\n', '', 0, True)
+
+    assert (guestOps.guestOps.HadBugcheck('2026-01-01T00:00:00') is True)
+
+
+def test_HadBugcheck_ReturnsFalseWhenNoEventsFound(
+    guestOps: GuestOpsContext,
+) -> None:
+    guestOps.vm.ssh.RunPowerShell.return_value = CmdRes('False\n', '', 0, True)
+
+    assert (guestOps.guestOps.HadBugcheck('2026-01-01T00:00:00') is False)
+
+
+def test_HadBugcheck_ReturnsNoneWhenCommandFails(
+    guestOps: GuestOpsContext,
+) -> None:
+    guestOps.vm.ssh.RunPowerShell.return_value = CmdRes('', 'boom', 1, False)
+
+    assert (guestOps.guestOps.HadBugcheck('2026-01-01T00:00:00') is None)
+
+
+def test_HadBugcheck_ReturnsNoneWhenOutputUnrecognized(
+    guestOps: GuestOpsContext,
+) -> None:
+    guestOps.vm.ssh.RunPowerShell.return_value = CmdRes('garbage\n', '', 0, True)
+
+    assert (guestOps.guestOps.HadBugcheck('2026-01-01T00:00:00') is None)
+
+
+def test_HadBugcheck_ReturnsNoneOnUnexpectedException(
+    guestOps: GuestOpsContext,
+) -> None:
+    guestOps.vm.ssh.RunPowerShell.side_effect = RuntimeError('boom')
+
+    assert (guestOps.guestOps.HadBugcheck('2026-01-01T00:00:00') is None)
+
+
 def test_EnableVerifier_ReturnsTrueWhenExitCode2AndVerifierConfirmed(
     guestOps: GuestOpsContext,
     monkeypatch: pytest.MonkeyPatch,

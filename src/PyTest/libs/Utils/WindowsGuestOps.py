@@ -573,6 +573,61 @@ class WindowsGuestOps:
             logs.error(f'Unexpected error getting boot time: {error}')
             return None
 
+    def HadBugcheck(self, sinceBootTime: str) -> bool | None:
+        '''
+        Check whether the guest recorded a bugcheck (BSOD) at or after a
+        given time.
+
+        A clean reboot/ready cycle (e.g. after `RebootAndVerify()`) does
+        not prove the guest avoided a crash — only that it eventually came
+        back up. This checks the System event log for the bugcheck summary
+        event (`Microsoft-Windows-WER-SystemErrorReporting`, ID 1001)
+        recorded by Windows Error Reporting after an unexpected restart.
+
+        `Get-WinEvent` raises when no events match, which would otherwise
+        be indistinguishable from a real lookup failure; this explicitly
+        treats only that specific "no events found" condition as a
+        confirmed-clean result, so a genuine error (e.g. the log itself
+        being inaccessible) is not misreported as "no bugcheck".
+
+        :param sinceBootTime:
+            ISO-8601 timestamp (e.g. from `GetBootTime()`) marking the
+            start of the window to check.
+        :return:
+            True if a bugcheck event was found; False if confirmed none
+            were found; None if the check itself failed.
+        '''
+        try:
+            result = self.vm.ssh.RunPowerShell(
+                f'try {{ '
+                f'  $since = [datetime]::Parse("{sinceBootTime}"); '
+                f'  Get-WinEvent -FilterHashtable @{{ '
+                f'    LogName="System"; '
+                f'    ProviderName="Microsoft-Windows-WER-SystemErrorReporting"; '
+                f'    Id=1001; StartTime=$since '
+                f'  }} -ErrorAction Stop | Out-Null; '
+                f'  Write-Output "True"; '
+                f'}} catch {{ '
+                f'  if ($_.Exception.Message -like "*No events were found*") {{ '
+                f'    Write-Output "False"; '
+                f'  }} else {{ '
+                f'    Write-Error "Bugcheck check failed: $_"; '
+                f'    exit 1; '
+                f'  }} '
+                f'}}'
+            )
+            if not result.success:
+                logs.error(f'Failed to check for bugcheck events: {result.stderr}')
+                return None
+            output = result.stdout.strip().lower()
+            if output not in ('true', 'false'):
+                logs.error(f'Unexpected bugcheck check output: {output!r}')
+                return None
+            return (output == 'true')
+        except Exception as error:
+            logs.error(f'Unexpected error checking for bugcheck: {error}')
+            return None
+
     def EnableVerifier(self) -> bool:
         '''
         Enable Windows Driver Verifier with standard checks on all drivers.

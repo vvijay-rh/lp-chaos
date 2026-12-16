@@ -97,6 +97,8 @@ class TestDiskStressBSOD():
                 break
             logs.info("Waiting for guest VM to be ready....")
             time.sleep(10)
+        else:
+            raise RuntimeError('Guest VM did not become ready in time')
         logs.info('Check VM connectivity after guest VM is ready')
         for i in range(5):
             result = testVM.ssh.RunShell('whoami')
@@ -105,18 +107,23 @@ class TestDiskStressBSOD():
                 logs.info(f'{result.stdout.strip()}')
                 break
             logs.info("VM remote command execution failed, retry...")
-            time.sleep(10)        
+            time.sleep(10)
+        else:
+            raise RuntimeError('Unable to run remote commands on guest VM')
         #Check driver verifier is enabled if not enable and reboot
         if ws.winVM.IsVerifierEnabled():
             logs.info('Driver verifier already enabled, skipping')
         else:
-            result = ws.winVM.EnableVerifier()
-            logs.info(f'Driver verifier enabled {result}')
+            if not ws.winVM.EnableVerifier():
+                raise RuntimeError('Failed to enable Driver Verifier')
+            logs.info('Driver verifier enabled')
         status = VirtualMachine.getVMReadyStatus(oc=oc, vmName=testVM.name, ns=ns)
         if status:
             logs.info('Initial VM Ready status: %s', status)
         if not ws.RebootAndVerify():
                 raise RuntimeError('VM did not reboot and come back up')
+        if not ws.winVM.IsVerifierEnabled():
+            raise RuntimeError('Driver Verifier is not active after reboot')
  
         #Check guest VM remote command execution is working fine after reboot
         logs.info('Check VM connectivity after reboot')
@@ -133,37 +140,53 @@ class TestDiskStressBSOD():
         dv = VirtualMachine.getDV(oc=oc, vmName=testVM.name, ns=ns)
         pvc = VirtualMachine.getPVC(oc=oc, dvName=dv, ns=ns)
         pvPoolImage = VirtualMachine.getPVPoolImage(oc=oc, pvcName=pvc, ns=ns)
+        # Not capped to a tight duration: rbd bench's actual run time depends
+        # on cluster throughput (worse under concurrent VM/disk stress), and
+        # a tight bound would kill a benchmark that was still legitimately
+        # progressing. This timeout is only a safety net against a hang.
+        rbdBenchSafetyNetTO = 1800
         rbdExec = (
             f"rbd bench --io-type read --io-size 64K --io-threads 8 "
             f"--io-total 20G {pvPoolImage[0]}/{pvPoolImage[1]} "
-            f"</dev/null > /tmp/rbd-bench.log 2>&1 &"
+            f"</dev/null > /tmp/rbd-bench.log 2>&1"
         )
         ceph = fxtODF.storClusters[0]
         toolsPod = ceph._FindToolsPod(60)
         result = oc.Run(
-            'exec',toolsPod,'--', 'sh', '-c', rbdExec, 
-            n='openshift-storage', spPars={'timeout': 60},
+            'exec', toolsPod, '--', 'sh', '-c', rbdExec,
+            n='openshift-storage', spPars={'timeout': rbdBenchSafetyNetTO},
         )
-        assert result.success, 'Unable to initiate rbd benchmark'
-        chk = "ps aux | grep -c '[b]ench' || true"
-        for _ in range(10):
-            result = oc.Run(
-                'exec', toolsPod, '--', 'sh', '-c', chk,
+        if not result.success:
+            rbdLog = oc.Run(
+                'exec', toolsPod, '--', 'sh', '-c', 'cat /tmp/rbd-bench.log',
                 n='openshift-storage', spPars={'timeout': 60},
             )
-            if not result.success:
-                raise RuntimeError(f'Unable to check rbd benchmark status: {result.stderr}')
-            if int(result.stdout.strip() or '0') == 0:
-                logs.info('rbd benchmark completed')
-                break
-            logs.info('rbd benchmark is in-progress')
-            time.sleep(10)
-        else:
-            raise RuntimeError('rbd benchmark did not complete within the expected time')
-        time.sleep(30)
+            raise RuntimeError(
+                f'rbd benchmark failed (exit {result.exitStat}): '
+                f'{(rbdLog.stdout or "").strip()}'
+            )
+        logs.info('rbd benchmark completed successfully')
         #Reboot while disk stress is running in the guest
+        activePids = ws.winVM.FindProcessIdsByCommandLine(
+            procName=ws.cfg.diskspdExe,
+            commandLineContains=context.runId,
+        )
+        if not activePids:
+            raise RuntimeError(
+                'DiskSpd is no longer running in the guest; refusing to '
+                'reboot since the I/O-stress-under-reboot scenario would '
+                'not be exercised'
+            )
+        logs.info(f'DiskSpd still active before reboot, pid(s): {activePids}')
+        bootTimeBeforeStressReboot = ws.winVM.GetBootTime()
+        if bootTimeBeforeStressReboot is None:
+            raise RuntimeError('Unable to read boot time before stress reboot')
         if not ws.RebootAndVerify():
                 raise RuntimeError('VM did not reboot and come back up')
+        hadBugcheck = ws.winVM.HadBugcheck(bootTimeBeforeStressReboot)
+        if hadBugcheck is None:
+            raise RuntimeError('Unable to determine whether the guest bugchecked')
+        assert not hadBugcheck, 'Guest recorded a bugcheck (BSOD) during disk stress'
         #After above reboot the guest might go in to BSOD, here guest VM BSOD check is to be done
         #If BSOD is generated then cleanup is not possible
         #Also since everytime when this test runs a new VM is spawnned so cleanup is not needed
