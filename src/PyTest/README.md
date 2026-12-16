@@ -215,6 +215,10 @@ Markers in the `ts--example/`:
     automatically.
   - `odf`: [ODF examples](test--suites/ts--example/test_ODF.py) check Ceph `HEALTH_OK` and the discovered MDS roles, Pods, and Nodes, with read-only queries.
 
+Markers in `ts--bsod/`:
+  - `bsod` / `diskstressbsod`: The [DiskSpd BSOD stress example](test--suites/ts--bsod/test_diskstressbsod.py) drives a Windows guest VM through DiskSpd I/O
+    stress and a reboot cycle, alongside a concurrent Ceph `rbd bench` workload, to check for guest crashes (BSOD).
+
 Inspect live-suite selection without executing fixture setup:
 ```bash
 python -m pytest -c pytest.ini test--suites/ --collect-only
@@ -222,6 +226,7 @@ python -m pytest -c pytest.ini test--suites/ -m vm --collect-only
 python -m pytest -c pytest.ini test--suites/ -m vm__br --collect-only
 python -m pytest -c pytest.ini test--suites/ -m krkn --collect-only
 python -m pytest -c pytest.ini test--suites/ -m odf --collect-only
+python -m pytest -c pytest.ini test--suites/ -m bsod --collect-only
 ```
 
 Only remove `--collect-only` on an authorized, disposable CUT after reviewing the selected tests' creation, disruption, guest-access, and cleanup requirements.
