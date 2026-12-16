@@ -110,6 +110,7 @@ class FxtObjVM:
     '''
     vmCreate: Callable[..., list[VM]]
     vmList: list[VM]
+    fxtCfg: NamedDict
 
 
 def _ResolveSSHkeys(
@@ -491,7 +492,6 @@ def _RetainNS(oc: OCcli, resRef: str) -> bool:
     logs.warning('Retaining `%s` because VM lookup failed.', resRef)
     return True
 
-
 @pytest.fixture(name='fxtVM', scope='module')
 def FxtVM(
     request: Any,
@@ -670,7 +670,7 @@ def FxtVM(
             virtCtlCLI=fxtVirtCtlCLI,
         )
         vmCreate()
-        yield FxtObjVM(vmCreate=vmCreate, vmList=vmList)
+        yield FxtObjVM(vmCreate=vmCreate, vmList=vmList, fxtCfg=fxtCfg)
     finally:
         primExc = sys.exc_info()[1]
         clnFail = False
