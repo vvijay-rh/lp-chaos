@@ -158,7 +158,7 @@ class TestDiskStressBSOD():
         )
         if not result.success:
             rbdLog = oc.Run(
-                'exec', toolsPod, '--', 'sh', '-c', 'cat /tmp/rbd-bench-{context.runId}.log',
+                'exec', toolsPod, '--', 'sh', '-c', f'cat /tmp/rbd-bench-{context.runId}.log',
                 n='openshift-storage', spPars={'timeout': 60},
             )
             raise RuntimeError(

@@ -1080,6 +1080,17 @@ def test_IsVerifierEnabled_ReturnsTrueWhenFlagsMatch(
     )
 
 
+def test_IsVerifierEnabled_UsesQuerySettingsWhenSettingsStaged(
+    guestOps: GuestOpsContext,
+) -> None:
+    guestOps.vm.ssh.RunPowerShell.return_value = CmdRes('True\n', '', 0, True)
+
+    assert (guestOps.guestOps.IsVerifierEnabled(settingsStaged=True) is True)
+    guestOps.vm.ssh.RunPowerShell.assert_called_once_with(
+        'verifier /querysettings | Select-String -Pattern "Flags:\\s*0x001209bb" -Quiet',
+    )
+
+
 def test_IsVerifierEnabled_ReturnsFalseWhenFlagsDoNotMatch(
     guestOps: GuestOpsContext,
 ) -> None:

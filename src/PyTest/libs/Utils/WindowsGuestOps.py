@@ -645,27 +645,39 @@ class WindowsGuestOps:
             if result.exitStat != 2:
                 return False
             logs.info('Driver verifier settings applied, reboot is required')
-            return self.IsVerifierEnabled()
+            return self.IsVerifierEnabled(settingsStaged=True)
         except Exception as error:
             logs.error(f'Unexpected error while enabling driver verifier in the guest: {error}')
             return False
 
-    def IsVerifierEnabled(self) -> bool:
+    def IsVerifierEnabled(self, settingsStaged: bool = False) -> bool:
         '''
         Check whether Windows Driver Verifier is configured with the
         expected Standard flags (as set by `EnableVerifier()`'s `/standard`
         option).
 
-        Runs `verifier /query`, which reports Verifier's persisted
-        configuration — present once `EnableVerifier()` has been run, even
-        before the guest reboots to apply it.
+        By default, runs `verifier /query`, which reports Verifier's
+        currently *active* configuration — only reflects a change after the
+        guest has rebooted into it. Pass `settingsStaged=True` to instead
+        run `verifier /querysettings`, which reports the *persisted*
+        configuration that will take effect on the next boot; this is
+        present as soon as `EnableVerifier()` has been run, even before the
+        guest reboots to apply it.
+
+        :param settingsStaged:
+            Check the persisted (not-yet-applied) configuration via
+            `/querysettings` instead of the active one via `/query`
+            (default: `False`).
 
         :return:    True if the Standard flags are configured; False
                     otherwise, or if the check itself failed.
         '''
         try:
+            option = '/query'
+            if settingsStaged:
+                option = '/querysettings'
             result = self.vm.ssh.RunPowerShell(
-                r'verifier /query | Select-String -Pattern "Flags:\s*0x001209bb" -Quiet'
+                rf'verifier {option} | Select-String -Pattern "Flags:\s*0x001209bb" -Quiet'
             )
             if not result.success:
                 return False
