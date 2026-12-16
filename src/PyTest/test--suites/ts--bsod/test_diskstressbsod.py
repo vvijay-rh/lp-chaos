@@ -161,9 +161,13 @@ class TestDiskStressBSOD():
                 'exec', toolsPod, '--', 'sh', '-c', f'cat /tmp/rbd-bench-{context.runId}.log',
                 n='openshift-storage', spPars={'timeout': 60},
             )
+            if rbdLog.success:
+                logDetail = f'log: {rbdLog.stdout.strip()}'
+            else:
+                logDetail = f'log unavailable: {(rbdLog.stderr or "").strip()}'
             raise RuntimeError(
                 f'rbd benchmark failed (exit {result.exitStat}): '
-                f'{(rbdLog.stdout or "").strip()}'
+                f'{(result.stderr or "").strip()}; {logDetail}'
             )
         logs.info('rbd benchmark completed successfully')
         #Reboot while disk stress is running in the guest
@@ -183,20 +187,20 @@ class TestDiskStressBSOD():
             raise RuntimeError('Unable to read boot time before stress reboot')
         if not ws.RebootAndVerify():
                 raise RuntimeError('VM did not reboot and come back up')
-        # Bugcheck event check after reboot
-        bugcheckConfirmed = False
-        sawDefinitiveCheck = False
+        # Bugcheck event check after reboot.
+        lastCheck = None
         for _ in range(6):
-            hadBugcheck = ws.winVM.HadBugcheck(bootTimeBeforeStressReboot)
-            if hadBugcheck is True:
-                bugcheckConfirmed = True
+            lastCheck = ws.winVM.HadBugcheck(bootTimeBeforeStressReboot)
+            if lastCheck is True:
                 break
-            if hadBugcheck is False:
-                sawDefinitiveCheck = True
             time.sleep(10)
-        if not bugcheckConfirmed and not sawDefinitiveCheck:
+
+        if lastCheck is True:
+            assert False, 'Guest recorded a bugcheck (BSOD) during disk stress'
+        elif lastCheck is False:
+            logs.info('No bugcheck detected after disk stress')
+        else:
             raise RuntimeError('Unable to determine whether the guest bugchecked')
-        assert not bugcheckConfirmed, 'Guest recorded a bugcheck (BSOD) during disk stress'
         #After above reboot the guest might go in to BSOD, here guest VM BSOD check is to be done
         #If BSOD is generated then cleanup is not possible
         #Also since everytime when this test runs a new VM is spawnned so cleanup is not needed
