@@ -656,7 +656,7 @@ class WindowsGuestOps:
         expected Standard flags (as set by `EnableVerifier()`'s `/standard`
         option).
 
-        Runs `verifier /querysettings`, which reports Verifier's persisted
+        Runs `verifier /query`, which reports Verifier's persisted
         configuration — present once `EnableVerifier()` has been run, even
         before the guest reboots to apply it.
 
@@ -665,7 +665,7 @@ class WindowsGuestOps:
         '''
         try:
             result = self.vm.ssh.RunPowerShell(
-                r'verifier /querysettings | Select-String -Pattern "Flags:\s*0x001209bb" -Quiet'
+                r'verifier /query | Select-String -Pattern "Flags:\s*0x001209bb" -Quiet'
             )
             if not result.success:
                 return False

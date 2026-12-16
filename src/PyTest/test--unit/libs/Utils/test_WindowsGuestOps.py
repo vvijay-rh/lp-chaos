@@ -1076,7 +1076,7 @@ def test_IsVerifierEnabled_ReturnsTrueWhenFlagsMatch(
 
     assert (guestOps.guestOps.IsVerifierEnabled() is True)
     guestOps.vm.ssh.RunPowerShell.assert_called_once_with(
-        'verifier /querysettings | Select-String -Pattern "Flags:\\s*0x001209bb" -Quiet',
+        'verifier /query | Select-String -Pattern "Flags:\\s*0x001209bb" -Quiet',
     )
 
 

@@ -148,7 +148,7 @@ class TestDiskStressBSOD():
         rbdExec = (
             f"rbd bench --io-type read --io-size 64K --io-threads 8 "
             f"--io-total 20G {pvPoolImage[0]}/{pvPoolImage[1]} "
-            f"</dev/null > /tmp/rbd-bench.log 2>&1"
+            f"</dev/null > /tmp/rbd-bench-{context.runId}.log 2>&1"
         )
         ceph = fxtODF.storClusters[0]
         toolsPod = ceph._FindToolsPod(60)
@@ -158,7 +158,7 @@ class TestDiskStressBSOD():
         )
         if not result.success:
             rbdLog = oc.Run(
-                'exec', toolsPod, '--', 'sh', '-c', 'cat /tmp/rbd-bench.log',
+                'exec', toolsPod, '--', 'sh', '-c', 'cat /tmp/rbd-bench-{context.runId}.log',
                 n='openshift-storage', spPars={'timeout': 60},
             )
             raise RuntimeError(
@@ -183,10 +183,20 @@ class TestDiskStressBSOD():
             raise RuntimeError('Unable to read boot time before stress reboot')
         if not ws.RebootAndVerify():
                 raise RuntimeError('VM did not reboot and come back up')
-        hadBugcheck = ws.winVM.HadBugcheck(bootTimeBeforeStressReboot)
-        if hadBugcheck is None:
+        # Bugcheck event check after reboot
+        bugcheckConfirmed = False
+        sawDefinitiveCheck = False
+        for _ in range(6):
+            hadBugcheck = ws.winVM.HadBugcheck(bootTimeBeforeStressReboot)
+            if hadBugcheck is True:
+                bugcheckConfirmed = True
+                break
+            if hadBugcheck is False:
+                sawDefinitiveCheck = True
+            time.sleep(10)
+        if not bugcheckConfirmed and not sawDefinitiveCheck:
             raise RuntimeError('Unable to determine whether the guest bugchecked')
-        assert not hadBugcheck, 'Guest recorded a bugcheck (BSOD) during disk stress'
+        assert not bugcheckConfirmed, 'Guest recorded a bugcheck (BSOD) during disk stress'
         #After above reboot the guest might go in to BSOD, here guest VM BSOD check is to be done
         #If BSOD is generated then cleanup is not possible
         #Also since everytime when this test runs a new VM is spawnned so cleanup is not needed
